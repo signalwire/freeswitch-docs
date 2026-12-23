@@ -28,92 +28,64 @@ The engine this chapter installs also runs as a hosted platform: SignalWire, fou
 ## Prerequisites
 
 You need a host running a supported Linux distribution (Debian and Ubuntu are
-documented here) with root or `sudo` access. Install FreeSWITCH using either the
-SignalWire package repository or a source build, both described below. Either
-path produces the binaries, the default configuration, and the sound files this
-manual assumes.
+documented here) with root or `sudo` access. How you install depends on the
+edition:
 
-## Installing from Packages
+- **Open Source FreeSWITCH** is installed by
+  [building from source](#building-from-source).
+- **FreeSWITCH Enterprise** is installed from packages with
+  [FSGET](#enterprise-packages), or built from source.
 
-On Debian and Ubuntu, the SignalWire package repository is the fastest path. The
-repository is authenticated and requires a SignalWire Personal Access Token.
+Either path produces the binaries, the default configuration, and the sound
+files this manual assumes.
 
-### Obtaining a SignalWire Personal Access Token
+:::note
+Pre-built packages are provided for FreeSWITCH Enterprise only. Packages for
+Open Source FreeSWITCH are no longer provided, and earlier instructions that
+install them with a SignalWire Personal Access Token no longer apply.
+:::
 
-A SignalWire account is required to download the pre-built FreeSWITCH binaries.
-This requirement applies only to the packaged binaries. The open-source code on
-GitHub remains freely available, and a source build (the next section) does not
-require a token.
+## Installing FreeSWITCH Enterprise from Packages {#enterprise-packages}
 
-1. Create a SignalWire Space at [signalwire.com](https://signalwire.com) and sign in.
-2. In the dashboard, open the `Personal Access Tokens` section in the upper-right drop-down menu: https://my.signalwire.com/?page=personal_access_tokens&utm_source=freeswitch-docs&utm_medium=install&utm_campaign=same-engine&utm_content=personal-access-token
-3. Create a new Personal Access Token and copy its value.
+FreeSWITCH Enterprise packages are installed with FSGET, a script that
+configures the FreeSWITCH Enterprise Debian repository and, optionally, installs
+FreeSWITCH from it. FSGET supports Debian only and requires the API token issued
+with your FreeSWITCH Enterprise subscription. For a subscription, contact
+[sales@signalwire.com](mailto:sales@signalwire.com).
 
-Supply the token as `TOKEN` in the commands below. To revoke a token later,
-return to the `Personal Access Tokens` section, where each existing token is
-listed with a revoke option.
-
-```bash
-TOKEN=YOUR_SIGNALWIRE_TOKEN
-
-apt-get update && apt-get install -y gnupg2 wget lsb-release
-
-# Add the repository signing key, authenticated with your token
-wget --http-user=signalwire --http-password="$TOKEN" \
-  -O /usr/share/keyrings/signalwire-freeswitch-repo.gpg \
-  https://freeswitch.signalwire.com/repo/deb/debian-release/signalwire-freeswitch-repo.gpg
-
-# Store the repository credentials for apt
-echo "machine freeswitch.signalwire.com login signalwire password $TOKEN" \
-  > /etc/apt/auth.conf.d/freeswitch.conf
-chmod 600 /etc/apt/auth.conf.d/freeswitch.conf
-
-# Register the package source for this distribution release
-echo "deb [signed-by=/usr/share/keyrings/signalwire-freeswitch-repo.gpg] https://freeswitch.signalwire.com/repo/deb/debian-release/ $(lsb_release -sc) main" \
-  > /etc/apt/sources.list.d/freeswitch.list
-
-apt-get update
-```
-
-FreeSWITCH packaging splits every module into its own package and provides meta
-packages that pull a curated set. Choose one.
-
-| Meta package | Installs |
-| --- | --- |
-| `freeswitch-meta-all` | Every module and dependency |
-| `freeswitch-meta-vanilla` | The modules used by the default (vanilla) configuration |
-| `freeswitch-meta-default` | A general-purpose default module set |
-| `freeswitch-meta-bare` | The core with a minimal module set |
-| `freeswitch-meta-codecs` | The bundled codec modules |
-| `freeswitch-meta-lang` | Language and phrase packages |
-
-For a system that matches this manual, install the vanilla set and the sound
-packages the default configuration references:
+Run FSGET as root, supplying your token:
 
 ```bash
-apt-get install -y freeswitch-meta-vanilla \
-  freeswitch-sounds-en-us-callie freeswitch-sounds-music
+apt-get update && apt-get install -y curl
+
+curl -sSL https://freeswitch.org/fsget | bash -s YOUR_API_TOKEN release install
 ```
 
-The production packages install the default configuration to `/etc/freeswitch`
-and register a systemd service. Enable and start it:
+| Argument | Required | Purpose |
+| --- | --- | --- |
+| API token | Yes | Authenticates to the FreeSWITCH Enterprise repository. FSGET stores it in `/etc/apt/auth.conf`. |
+| `release` or `prerelease` | No | The repository to configure. Defaults to `release`. |
+| `install` | No | Installs FreeSWITCH after configuring the repository. Without it, FSGET only configures the repository. |
+
+With `install`, FSGET installs the `freeswitch-meta-all` package, which pulls in
+every module and its dependencies. If you omitted `install`, run that step
+yourself once the repository is configured:
+
+```bash
+apt-get install -y freeswitch-meta-all
+```
+
+The packages install the configuration to `/etc/freeswitch` and register a
+systemd service. Enable and start it:
 
 ```bash
 systemctl enable --now freeswitch
 ```
 
-If your packaging installs only the sample configuration under
-`/usr/share/freeswitch/conf`, copy the vanilla profile into place before
-starting:
-
-```bash
-cp -a /usr/share/freeswitch/conf/vanilla/. /etc/freeswitch/
-```
-
 ## Building from Source
 
-Build from the Git repository when you need modules that are not packaged or a
-specific build configuration. The build entry points are `bootstrap.sh` and
+Open Source FreeSWITCH is installed by building it from the Git repository. The
+build entry points are `bootstrap.sh` and
 `configure`.
 
 ```bash
@@ -155,7 +127,7 @@ subdirectories `autoload_configs/`, `dialplan/`, `directory/`, and
 
 | Install type | Typical configuration root |
 | --- | --- |
-| Distribution package | `/etc/freeswitch` |
+| FreeSWITCH Enterprise package | `/etc/freeswitch` |
 | Build from source (default prefix) | `/usr/local/freeswitch/conf` |
 
 All configuration paths in this manual are relative to this root.
