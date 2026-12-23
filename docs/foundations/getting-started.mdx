@@ -28,20 +28,64 @@ The engine this chapter installs also runs as a hosted platform: SignalWire, fou
 ## Prerequisites
 
 You need a host running a supported Linux distribution (Debian and Ubuntu are
-documented here) with root or `sudo` access. Install FreeSWITCH by building it from source, as
-described below. The build produces the binaries, the default configuration, and
-the sound files this manual assumes.
+documented here) with root or `sudo` access. How you install depends on the
+edition:
+
+- **Open Source FreeSWITCH** is installed by
+  [building from source](#building-from-source).
+- **FreeSWITCH Enterprise** is installed from packages with
+  [FSGET](#enterprise-packages), or built from source.
+
+Either path produces the binaries, the default configuration, and the sound
+files this manual assumes.
 
 :::note
-Pre-built FreeSWITCH packages are no longer provided. Earlier instructions that
-configure a package repository or use a SignalWire Personal Access Token no
-longer apply.
+Pre-built packages are provided for FreeSWITCH Enterprise only. Packages for
+Open Source FreeSWITCH are no longer provided, and earlier instructions that
+install them with a SignalWire Personal Access Token no longer apply.
 :::
+
+## Installing FreeSWITCH Enterprise from Packages {#enterprise-packages}
+
+FreeSWITCH Enterprise packages are installed with FSGET, a script that
+configures the FreeSWITCH Enterprise Debian repository and, optionally, installs
+FreeSWITCH from it. FSGET supports Debian only and requires the API token issued
+with your FreeSWITCH Enterprise subscription. For a subscription, contact
+[sales@signalwire.com](mailto:sales@signalwire.com).
+
+Run FSGET as root, supplying your token:
+
+```bash
+apt-get update && apt-get install -y curl
+
+curl -sSL https://freeswitch.org/fsget | bash -s YOUR_API_TOKEN release install
+```
+
+| Argument | Required | Purpose |
+| --- | --- | --- |
+| API token | Yes | Authenticates to the FreeSWITCH Enterprise repository. FSGET stores it in `/etc/apt/auth.conf`. |
+| `release` or `prerelease` | No | The repository to configure. Defaults to `release`. |
+| `install` | No | Installs FreeSWITCH after configuring the repository. Without it, FSGET only configures the repository. |
+
+With `install`, FSGET installs the `freeswitch-meta-all` package, which pulls in
+every module and its dependencies. If you omitted `install`, run that step
+yourself once the repository is configured:
+
+```bash
+apt-get install -y freeswitch-meta-all
+```
+
+The packages install the configuration to `/etc/freeswitch` and register a
+systemd service. Enable and start it:
+
+```bash
+systemctl enable --now freeswitch
+```
 
 ## Building from Source
 
-FreeSWITCH is installed by building it from the Git repository. The build entry
-points are `bootstrap.sh` and
+Open Source FreeSWITCH is installed by building it from the Git repository. The
+build entry points are `bootstrap.sh` and
 `configure`.
 
 ```bash
@@ -83,7 +127,7 @@ subdirectories `autoload_configs/`, `dialplan/`, `directory/`, and
 
 | Install type | Typical configuration root |
 | --- | --- |
-| FHS-layout build or existing package install | `/etc/freeswitch` |
+| FreeSWITCH Enterprise package | `/etc/freeswitch` |
 | Build from source (default prefix) | `/usr/local/freeswitch/conf` |
 
 All configuration paths in this manual are relative to this root.
