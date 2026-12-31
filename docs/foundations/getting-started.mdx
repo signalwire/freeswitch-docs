@@ -27,8 +27,8 @@ The engine this chapter installs also runs as a hosted platform: SignalWire, fou
 
 ## Prerequisites
 
-You need a host running a supported Linux distribution (Debian and Ubuntu are
-documented here) with root or `sudo` access. How you install depends on the
+You need a host running a supported Linux distribution (Debian is documented
+here) with root or `sudo` access. How you install depends on the
 edition:
 
 - **Open Source FreeSWITCH** is installed by
@@ -40,8 +40,8 @@ Either path produces the binaries, the default configuration, and the sound
 files this manual assumes.
 
 :::note
-Pre-built packages are provided for FreeSWITCH Enterprise only. Packages for
-Open Source FreeSWITCH are no longer provided, and earlier instructions that
+Pre-built packages are provided for FreeSWITCH Enterprise only. Pre-built packages
+for Open Source FreeSWITCH are no longer provided, and earlier instructions that
 install them with a SignalWire Personal Access Token no longer apply.
 :::
 
@@ -85,11 +85,73 @@ systemctl enable --now freeswitch
 ## Building from Source
 
 Open Source FreeSWITCH is installed by building it from the Git repository. The
-build entry points are `bootstrap.sh` and
-`configure`.
+steps below are for Debian 12 (bookworm) and Debian 13 (trixie). Run them as
+root.
+
+FreeSWITCH needs four libraries that Debian and Ubuntu either do not package or
+package in versions that are too old. You build those first, then FreeSWITCH
+itself.
+
+| Library | Minimum version | Needed by |
+| --- | --- | --- |
+| [sofia-sip](https://github.com/freeswitch/sofia-sip) | 1.13.20 | Every build |
+| [spandsp](https://github.com/freeswitch/spandsp) | 3.1.1 | Every build |
+| [libks](https://github.com/signalwire/libks) | 2.0.11 | `mod_verto`, `mod_signalwire` |
+| [signalwire-c](https://github.com/signalwire/signalwire-c) | 2.0.0 | `mod_signalwire` |
+
+### Install the Build Dependencies {#build-dependencies}
+
+These packages cover the FreeSWITCH core, the four libraries above, and every
+module that is compiled by default:
 
 ```bash
-git clone https://github.com/signalwire/freeswitch.git
+apt-get update
+apt-get install -y \
+  build-essential git cmake autoconf automake libtool libtool-bin pkg-config \
+  yasm wget ca-certificates \
+  libssl-dev zlib1g-dev uuid-dev libcurl4-openssl-dev libpcre2-dev \
+  libsqlite3-dev libedit-dev libspeex-dev libspeexdsp-dev libtiff-dev \
+  libjpeg-dev libsrtp2-dev libminiupnpc-dev libnatpmp-dev unixodbc-dev \
+  libavformat-dev libswscale-dev libswresample-dev libldns-dev libopus-dev \
+  libsndfile1-dev libpng-dev liblua5.3-dev libpq-dev
+```
+
+### Build the Libraries {#build-libraries}
+
+Build libks before signalwire-c, which depends on it. Use full clones: the libks
+build reads the Git tags and fails on a shallow clone.
+
+```bash
+cd /usr/src
+git clone https://github.com/signalwire/libks.git
+git clone https://github.com/signalwire/signalwire-c.git
+git clone https://github.com/freeswitch/sofia-sip.git
+git clone https://github.com/freeswitch/spandsp.git
+
+for lib in libks signalwire-c; do
+  (cd "$lib" && cmake . -DCMAKE_BUILD_TYPE=Release && make && make install && ldconfig) || break
+done
+
+for lib in sofia-sip spandsp; do
+  (cd "$lib" && ./bootstrap.sh && ./configure && make && make install && ldconfig) || break
+done
+```
+
+The libraries install under `/usr/local`. Confirm that all four are visible to
+the FreeSWITCH build before you continue:
+
+```bash
+pkg-config --modversion libks2 signalwire_client2 sofia-sip-ua spandsp
+```
+
+### Build and Install FreeSWITCH {#build-freeswitch}
+
+Clone the `v1.11` release branch. The default branch, `master`, is the
+development branch.
+
+```bash
+cd /usr/src
+git clone -b v1.11 https://github.com/signalwire/freeswitch.git
 cd freeswitch
 
 # Generate the configure script and the module build list
@@ -98,8 +160,8 @@ cd freeswitch
 # Optionally edit modules.conf to select which modules compile, then configure
 ./configure
 
-# Compile and install the binaries
-make
+# Compile and install the binaries and the default configuration
+make -j"$(nproc)"
 make install
 
 # Install the sound files: prompts and music on hold
@@ -112,13 +174,144 @@ Key points:
   option runs generation jobs in parallel.
 - `modules.conf` selects which modules are compiled. Comment a line out to skip a
   module. This is the build-time counterpart to the runtime `modules.conf.xml`
-  documented in the Module Loading chapter.
-- A source build requires a C toolchain and the FreeSWITCH build dependencies.
-  Install those with your distribution's package manager before running
-  `./configure`.
+  documented in the [Module Loading chapter](../configuration-system/module-loading.mdx).
+- To build without libks and signalwire-c, comment out `endpoints/mod_verto` and
+  `applications/mod_signalwire` in `modules.conf` before you run `./configure`.
+- Modules that are off by default can need more packages. For example, `mod_v8`
+  needs `libnode-dev`. If `./configure` or `make` stops, the error names what is
+  missing.
 - The default install prefix is `/usr/local/freeswitch`, so the configuration
-  root is `/usr/local/freeswitch/conf`.
+  root is `/usr/local/freeswitch/conf`. `make install` does not overwrite an
+  existing configuration directory.
 
+### Put the Commands on Your PATH {#source-path}
+
+A source build installs its programs in `/usr/local/freeswitch/bin`, which is
+not on the default `PATH`. Link the two you use most, so that the commands in
+this manual work as written:
+
+```bash
+ln -sf /usr/local/freeswitch/bin/freeswitch /usr/local/bin/freeswitch
+ln -sf /usr/local/freeswitch/bin/fs_cli /usr/local/bin/fs_cli
+```
+
+### Run FreeSWITCH as a Service {#source-service}
+
+`make install` does not create a service account or a systemd unit. Create an
+unprivileged account and give it the install directory:
+
+```bash
+groupadd --system freeswitch
+useradd --system -g freeswitch -d /usr/local/freeswitch -s /usr/sbin/nologin freeswitch
+chown -R freeswitch:freeswitch /usr/local/freeswitch
+```
+
+Save this unit as `/etc/systemd/system/freeswitch.service`:
+
+```ini title="/etc/systemd/system/freeswitch.service"
+[Unit]
+Description=FreeSWITCH
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=forking
+PIDFile=/usr/local/freeswitch/run/freeswitch.pid
+ExecStart=/usr/local/freeswitch/bin/freeswitch -u freeswitch -g freeswitch -ncwait -nonat
+TimeoutStartSec=45
+Restart=always
+LimitNOFILE=100000
+LimitNPROC=60000
+LimitRTPRIO=infinity
+UMask=0007
+
+[Install]
+WantedBy=multi-user.target
+```
+
+FreeSWITCH starts as root and then switches to the `freeswitch` account. The
+`-nonat` option turns off automatic NAT detection through UPnP and NAT-PMP.
+Remove it if you rely on that. Enable and start the service:
+
+```bash
+systemctl daemon-reload
+systemctl enable --now freeswitch
+```
+
+### Building Your Own Debian Packages {#build-debian-packages}
+
+If you deploy to several servers, you can build `.deb` packages from the same
+source instead of running `make install` on each one. The FreeSWITCH repository
+includes two scripts for this: `build-dependencies.sh` builds the libraries as
+packages, and `fsdeb.sh` builds FreeSWITCH. Use a clean Debian machine or
+container, because the scripts install many build packages.
+
+```bash
+apt-get update
+apt-get install -y git ca-certificates lsb-release
+
+cd /usr/src
+git clone -b v1.11 https://github.com/signalwire/freeswitch.git
+git clone https://github.com/freeswitch/spandsp.git
+
+# Build the libraries into /var/local/deb and register it as a local APT repository
+freeswitch/scripts/packaging/build/dependencies/build-dependencies.sh \
+  --setup --clone --git-https --repo \
+  libbroadvoice libilbc libsilk spandsp sofia-sip libks signalwire-c
+
+# Build the FreeSWITCH packages into the same directory
+freeswitch/scripts/packaging/build/fsdeb.sh -b 1 -o /var/local/deb -w /usr/src/freeswitch
+```
+
+Clone spandsp yourself, as shown. The script keeps an existing clone, and the
+`packages` branch that it selects in 1.11.5 and earlier is too old for FreeSWITCH
+1.11. Name the libraries instead of using `--all`, which in those releases also
+builds an old V8 library that FreeSWITCH no longer uses.
+
+Then index the directory so that APT can install from it:
+
+```bash
+cd /var/local/deb
+dpkg-scanpackages -m . > Packages && gzip -kf Packages
+```
+
+#### Install the Packages {#install-built-packages}
+
+Copy `/var/local/deb` to the same path on each server, which must run the same
+Debian release and architecture as the build machine. Then install FreeSWITCH
+with the modules that the default configuration loads:
+
+```bash
+echo "deb [trusted=yes] file:/var/local/deb ./" > /etc/apt/sources.list.d/freeswitch-local.list
+apt-get update
+apt-get install -y freeswitch-meta-vanilla \
+  freeswitch-mod-av freeswitch-mod-b64 freeswitch-mod-opus freeswitch-mod-png \
+  freeswitch-mod-rtc freeswitch-mod-signalwire freeswitch-mod-verto
+```
+
+`apt-get update` can print `Err` and `Symlinking file` messages for the local
+directory while it looks for index formats that are not there. They are harmless.
+
+Do not use `freeswitch-meta-all` here. It requires sound packages that these
+scripts do not build. Install the 8 kHz prompts and music from the
+[freeswitch-sounds releases](https://github.com/freeswitch/freeswitch-sounds/releases)
+instead:
+
+```bash
+apt-get install -y curl
+mkdir -p /usr/share/freeswitch/sounds
+cd /usr/share/freeswitch/sounds
+base=https://github.com/freeswitch/freeswitch-sounds/releases/download
+curl -sSL $base/en-us-callie-1.0.53/freeswitch-sounds-en-us-callie-8000-1.0.53.tar.gz | tar xz
+curl -sSL $base/music-1.0.52/freeswitch-sounds-music-8000-1.0.52.tar.gz | tar xz
+```
+
+These packages use the same layout as the Enterprise packages: the configuration
+is in `/etc/freeswitch`, and the service account and systemd unit are included.
+
+```bash
+systemctl enable --now freeswitch
+```
 ## The Configuration Root
 
 The configuration root is the directory that contains `freeswitch.xml` and the
@@ -129,6 +322,7 @@ subdirectories `autoload_configs/`, `dialplan/`, `directory/`, and
 | --- | --- |
 | FreeSWITCH Enterprise package | `/etc/freeswitch` |
 | Build from source (default prefix) | `/usr/local/freeswitch/conf` |
+| Debian packages you built yourself | `/etc/freeswitch` |
 
 All configuration paths in this manual are relative to this root.
 
@@ -152,7 +346,8 @@ otherwise. This is controlled by the `domain` variable in `vars.xml`, covered in
 ## Starting FreeSWITCH
 
 Start FreeSWITCH using the service manager provided by your install, or run the
-binary directly. Two common foreground invocations:
+binary directly. If you built from source, first
+[put the commands on your PATH](#source-path). Two common invocations:
 
 ```bash
 # Run in the foreground, attached to the console
